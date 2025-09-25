@@ -147,6 +147,7 @@ export default function PersonaForm({ onGenerateDiscussion, isLoading }: Persona
           )}
         </button>
       </form>
+      </div>
     </div>
   )
 }
