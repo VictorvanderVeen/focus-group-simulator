@@ -1,115 +1,115 @@
 'use client'
 
 import { useState } from 'react'
-import PersonaForm from '@/components/PersonaForm'
-import DiscussionDisplay from '@/components/DiscussionDisplay'
+import PitchForm from '@/components/PitchForm'
+import ProfileReview from '@/components/ProfileReview'
+import PanelProgress from '@/components/PanelProgress'
+import PanelResults from '@/components/PanelResults'
+import { Antwoord, Card, Invoer, PANEL_GROOTTE, PanelEvent, Profile, Uitslag } from '@/lib/types'
+
+type Stap = 'invoer' | 'profiel' | 'panel' | 'uitslag'
 
 export default function Home() {
-  const [discussion, setDiscussion] = useState<string>('')
-  const [isLoading, setIsLoading] = useState(false)
+  const [stap, setStap] = useState<Stap>('invoer')
+  const [invoer, setInvoer] = useState<Invoer | null>(null)
+  const [profiel, setProfiel] = useState<Profile | null>(null)
+  const [kaarten, setKaarten] = useState<Card[]>([])
+  const [antwoorden, setAntwoorden] = useState<Antwoord[]>([])
+  const [uitslag, setUitslag] = useState<{ uitslag: Uitslag; aanbevelingen: string[] } | null>(null)
+  const [bezig, setBezig] = useState(false)
+  const [fout, setFout] = useState<string | null>(null)
 
-  const handleGenerateDiscussion = async (personas: string[], campaign: string) => {
-    setIsLoading(true)
+  const vraagProfiel = async (i: Invoer) => {
+    setInvoer(i); setBezig(true); setFout(null)
     try {
-      const response = await fetch('/api/generate-discussion', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ personas, campaign }),
+      const res = await fetch('/api/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(i),
       })
-
-      if (!response.ok) {
-        throw new Error('Failed to generate discussion')
-      }
-
-      const data = await response.json()
-      setDiscussion(data.discussion)
-    } catch (error) {
-      console.error('Error generating discussion:', error)
-      alert('Discussie genereren mislukt. Probeer het opnieuw.')
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? 'Profiel maken mislukt')
+      setProfiel(data.profiel); setStap('profiel')
+    } catch (e) {
+      setFout(e instanceof Error ? e.message : 'Profiel maken mislukt')
     } finally {
-      setIsLoading(false)
+      setBezig(false)
     }
   }
 
+  const startPanel = async (p: Profile) => {
+    if (!invoer) return
+    setProfiel(p); setKaarten([]); setAntwoorden([]); setUitslag(null); setFout(null)
+    setStap('panel'); setBezig(true)
+    try {
+      const res = await fetch('/api/panel', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...invoer, profiel: p }),
+      })
+      if (!res.ok || !res.body) throw new Error('Panel starten mislukt')
+
+      // NDJSON lezen: elke regel is één gebeurtenis.
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const regels = buffer.split('\n')
+        buffer = regels.pop() ?? ''
+        for (const regel of regels) {
+          if (!regel.trim()) continue
+          const e = JSON.parse(regel) as PanelEvent
+          if (e.type === 'kaarten') setKaarten(e.kaarten)
+          else if (e.type === 'antwoord') setAntwoorden((a) => [...a, e.antwoord])
+          else if (e.type === 'uitslag') { setUitslag({ uitslag: e.uitslag, aanbevelingen: e.aanbevelingen }); setStap('uitslag') }
+          else if (e.type === 'fout') throw new Error(e.bericht)
+        }
+      }
+    } catch (e) {
+      setFout(e instanceof Error ? e.message : 'Panel mislukt')
+      setStap('profiel')
+    } finally {
+      setBezig(false)
+    }
+  }
+
+  const nieuw = () => { setStap('invoer'); setInvoer(null); setProfiel(null); setUitslag(null) }
+
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Hivebrite-Inspired Header */}
       <header className="bg-gradient-to-r from-purple-600 via-blue-600 to-indigo-700 shadow-lg">
-        <div className="max-w-6xl mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <div className="flex items-center space-x-2">
-                <div className="w-8 h-8 bg-white bg-opacity-20 rounded-lg flex items-center justify-center">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                  </svg>
-                </div>
-                <h1 className="text-xl font-bold text-white">Focus Groep Simulator</h1>
-              </div>
-            </div>
-            <div className="flex items-center space-x-4">
-              <nav className="hidden md:flex items-center space-x-6 text-white text-sm">
-                <span className="hover:text-purple-200 cursor-pointer">Home</span>
-                <span className="hover:text-purple-200 cursor-pointer">Voorbeelden</span>
-                <span className="hover:text-purple-200 cursor-pointer">Hulp</span>
-              </nav>
-              <div className="flex items-center space-x-2">
-                <span className="bg-white bg-opacity-20 text-white px-3 py-1 rounded-full text-xs font-medium">v1.0</span>
-              </div>
-            </div>
-          </div>
+        <div className="max-w-3xl mx-auto px-6 py-4">
+          <h1 className="text-xl font-bold text-white">Klantpanel</h1>
+          <p className="text-sm text-purple-100">Leg je pitch voor aan {PANEL_GROOTTE} gesimuleerde mensen die elk apart beslissen.</p>
         </div>
       </header>
 
-      {/* Main Content with Hivebrite-style Cards */}
-      <div className="py-8">
-        <div className="max-w-6xl mx-auto px-6">
-          {/* Hero Section */}
-          <div className="text-center mb-10">
-            <h2 className="text-3xl font-bold text-gray-900 mb-4">
-              Professionele Focus Groepen in Minuten
-            </h2>
-            <p className="text-lg text-gray-600 max-w-2xl mx-auto mb-8">
-              Genereer professionele focus groep discussies in minuten.
-              Bespaar duizenden euro's aan marktonderzoek met AI-gestuurde insights.
-            </p>
+      <main className="max-w-3xl mx-auto px-6 py-8 space-y-6">
+        {fout && <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3">{fout}</div>}
 
-            {/* Benefits Row */}
-            <div className="flex justify-center items-center space-x-8 text-sm text-gray-500 mb-8">
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                <span>10x sneller</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                <span>90% goedkoper</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
-                <span>Claude Sonnet 4</span>
-              </div>
-            </div>
-          </div>
+        {stap === 'invoer' && <PitchForm onSubmit={vraagProfiel} isLoading={bezig} start={invoer ?? undefined} />}
 
-        <div className="grid lg:grid-cols-2 gap-8">
-          <div>
-            <PersonaForm
-              onGenerateDiscussion={handleGenerateDiscussion}
-              isLoading={isLoading}
-            />
-          </div>
+        {stap === 'profiel' && profiel && invoer && (
+          <ProfileReview
+            key={JSON.stringify(profiel)}
+            profiel={profiel}
+            isLoading={bezig}
+            onAkkoord={startPanel}
+            onOpnieuw={() => vraagProfiel(invoer)}
+          />
+        )}
 
-          <div>
-            <DiscussionDisplay
-              discussion={discussion}
-              isLoading={isLoading}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
+        {stap === 'panel' && <PanelProgress kaarten={kaarten} antwoorden={antwoorden} />}
+
+        {stap === 'uitslag' && uitslag && (
+          <PanelResults
+            uitslag={uitslag.uitslag}
+            aanbevelingen={uitslag.aanbevelingen}
+            antwoorden={[...antwoorden].sort((a, b) => a.card.id - b.card.id)}
+            onNieuw={nieuw}
+            onAnderePitch={() => setStap('invoer')}
+          />
+        )}
+      </main>
     </div>
   )
 }
